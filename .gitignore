@@ -1,0 +1,13 @@
+# Python cache
+__pycache__/
+*.pyc
+
+# Virtual environments
+.venv/
+venv/
+
+# Local database
+resources.db
+resources.db-wal
+resources.db-shm
+resources.db-journal
