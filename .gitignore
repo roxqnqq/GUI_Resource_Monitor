@@ -11,3 +11,10 @@ resources.db
 resources.db-wal
 resources.db-shm
 resources.db-journal
+resources_backup.db
+
+# Test database
+test_resources.db
+test_resources.db-wal
+test_resources.db-shm
+test_resources.db-journal

@@ -6,6 +6,8 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 from data_collector import Resources
+from database import Database
+from history_gui import HistoryGUI
 
 BACKGROUND = "#E8D8DF"
 SECTION_COLOR = "#FFF8FA"
@@ -21,16 +23,27 @@ class GUI:
         """Set up the main window using the given root."""
         self.root = root
         self.resources = Resources()
+        self.database = Database()
 
         self.root.title("Resource Monitor")
         self.root.geometry("1000x700")
         self.root.configure(bg=BACKGROUND)
 
         self.create_title()
+        self.create_tabs()
+
+        self.live_frame = tk.Frame(self.root, bg=BACKGROUND)
+        self.history_frame = tk.Frame(self.root, bg=BACKGROUND)
+
         self.create_dashboard()
         self.create_statistics()
         self.create_graphs()
 
+        self.history_gui = HistoryGUI(self.history_frame, self.database)
+
+        self.show_live()
+
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.root.after(1000, self.update_data)
 
     def create_title(self):
@@ -47,29 +60,18 @@ class GUI:
 
     def create_dashboard(self):
         """Create the four resource sections."""
-        dashboard = tk.Frame(self.root, bg=BACKGROUND)
-        dashboard.pack(fill="both", expand=True, padx=20, pady=10)
+        dashboard = tk.Frame(self.live_frame, bg=BACKGROUND)
+        dashboard.pack(fill="both", expand=True, padx=20, pady=5)
 
         dashboard.columnconfigure(0, weight=1, uniform="column")
         dashboard.columnconfigure(1, weight=1, uniform="column")
         dashboard.rowconfigure(0, weight=1, uniform="row")
         dashboard.rowconfigure(1, weight=1, uniform="row")
 
-        self.cpu_frame = self.create_section(
-            dashboard, "CPU", 0, 0
-        )
-
-        self.memory_frame = self.create_section(
-            dashboard, "Memory", 0, 1
-        )
-
-        self.disk_frame = self.create_section(
-            dashboard, "Disk", 1, 0
-        )
-
-        self.network_frame = self.create_section(
-            dashboard, "Network", 1, 1
-        )
+        self.cpu_frame = self.create_section(dashboard, "CPU", 0, 0)
+        self.memory_frame = self.create_section(dashboard, "Memory", 0, 1)
+        self.disk_frame = self.create_section(dashboard, "Disk", 1, 0)
+        self.network_frame = self.create_section(dashboard, "Network", 1, 1)
 
     def create_section(self, parent, name, row, column):
         """Create and return a section in the given parent.
@@ -77,14 +79,7 @@ class GUI:
         Name is the section title. Row and column set its position.
         """
         frame = tk.Frame(parent, bg=SECTION_COLOR)
-
-        frame.grid(
-            row=row,
-            column=column,
-            padx=10,
-            pady=10,
-            sticky="nsew"
-        )
+        frame.grid(row=row, column=column, padx=10, pady=5, sticky="nsew")
 
         label = tk.Label(
             frame,
@@ -178,11 +173,7 @@ class GUI:
 
     def create_graph(self, parent, ylabel):
         """Create and return a graph in the given parent."""
-        figure = Figure(
-            figsize=(4, 2),
-            dpi=100,
-            facecolor=SECTION_COLOR
-        )
+        figure = Figure(figsize=(4, 2), dpi=100, facecolor=SECTION_COLOR)
 
         axes = figure.add_subplot(111)
         axes.set_facecolor("#F8EFF2")
@@ -193,15 +184,10 @@ class GUI:
         for spine in axes.spines.values():
             spine.set_color("#D8C4CE")
 
-        figure.set_layout_engine("tight")
+        figure.subplots_adjust(left=0.15, right=0.95, bottom=0.32, top=0.95)
 
         canvas = FigureCanvasTkAgg(figure, master=parent)
-        canvas.get_tk_widget().pack(
-            fill="both",
-            expand=True,
-            padx=10,
-            pady=5
-        )
+        canvas.get_tk_widget().pack(fill="both", expand=True, padx=10, pady=5)
 
         return axes, canvas
 
@@ -299,9 +285,8 @@ class GUI:
         upload_values = []
 
         for data in history:
-            elapsed = (
-                data["timestamp"] - latest_time
-            ).total_seconds()
+            elapsed = data["timestamp"] - latest_time
+            elapsed = elapsed.total_seconds()
 
             times.append(elapsed)
             cpu_values.append(data["cpu"]["percent"])
@@ -312,13 +297,9 @@ class GUI:
             read_values.append(speeds["read"] / (1000 ** 2))
             write_values.append(speeds["write"] / (1000 ** 2))
 
-            download_values.append(
-                speeds["download"] * 8 / (1000 ** 2)
-            )
+            download_values.append(speeds["download"] * 8 / (1000 ** 2))
 
-            upload_values.append(
-                speeds["upload"] * 8 / (1000 ** 2)
-            )
+            upload_values.append(speeds["upload"] * 8 / (1000 ** 2))
 
         self.cpu_line.set_data(times, cpu_values)
         self.memory_line.set_data(times, memory_values)
@@ -342,11 +323,12 @@ class GUI:
 
     def calculate_speeds(self):
         """Return disk and network transfer speeds in bytes/s."""
-        speeds = {}
-        speeds["read"] = 0
-        speeds["write"] = 0
-        speeds["download"] = 0
-        speeds["upload"] = 0
+        speeds = {
+            "read": 0,
+            "write": 0,
+            "download": 0,
+            "upload": 0
+        }
 
         history = self.resources.history
 
@@ -356,32 +338,26 @@ class GUI:
         current = history[-1]
         previous = history[-2]
 
-        elapsed = (
-            current["timestamp"] - previous["timestamp"]
-        ).total_seconds()
+        elapsed = current["timestamp"] - previous["timestamp"]
+        elapsed = elapsed.total_seconds()
 
         if elapsed <= 0:
             return speeds
 
-        speeds["read"] = (
-            current["disk"]["read_bytes"]
-            - previous["disk"]["read_bytes"]
-        ) / elapsed
+        current_disk = current["disk"]
+        previous_disk = previous["disk"]
+        current_net = current["network"]
+        previous_net = previous["network"]
 
-        speeds["write"] = (
-            current["disk"]["write_bytes"]
-            - previous["disk"]["write_bytes"]
-        ) / elapsed
+        read = current_disk["read_bytes"] - previous_disk["read_bytes"]
+        write = current_disk["write_bytes"] - previous_disk["write_bytes"]
+        download = current_net["received"] - previous_net["received"]
+        upload = current_net["sent"] - previous_net["sent"]
 
-        speeds["download"] = (
-            current["network"]["received"]
-            - previous["network"]["received"]
-        ) / elapsed
-
-        speeds["upload"] = (
-            current["network"]["sent"]
-            - previous["network"]["sent"]
-        ) / elapsed
+        speeds["read"] = read / elapsed
+        speeds["write"] = write / elapsed
+        speeds["download"] = download / elapsed
+        speeds["upload"] = upload / elapsed
 
         return speeds
 
@@ -394,6 +370,7 @@ class GUI:
         disk = data["disk"]
         speeds = self.calculate_speeds()
         data["speeds"] = speeds
+        self.database.save_data(data)
 
         self.cpu_percent.config(text=f"{cpu['percent']}%")
 
@@ -450,3 +427,49 @@ class GUI:
 
         self.update_graphs()
         self.root.after(1000, self.update_data)
+
+    def create_tabs(self):
+        """Create the application navigation tabs."""
+        tabs = tk.Frame(self.root, bg=BACKGROUND)
+        tabs.pack(fill="x", padx=30, pady=5)
+
+        self.live_button = tk.Button(
+            tabs,
+            text="Live Monitor",
+            font=("Segoe UI", 11, "bold"),
+            relief="flat",
+            cursor="hand2",
+            command=self.show_live
+        )
+        self.live_button.pack(side="left", fill="x", expand=True)
+
+        self.history_button = tk.Button(
+            tabs,
+            text="Resource History",
+            font=("Segoe UI", 11, "bold"),
+            relief="flat",
+            cursor="hand2",
+            command=self.show_history
+        )
+        self.history_button.pack(side="left", fill="x", expand=True)
+
+    def show_live(self):
+        """Display the live monitoring page."""
+        self.history_frame.pack_forget()
+        self.live_frame.pack(fill="both", expand=True)
+
+        self.live_button.config(bg=ACCENT_COLOR, fg="white")
+        self.history_button.config(bg=SECTION_COLOR, fg=TEXT_COLOR)
+
+    def show_history(self):
+        """Display the historical resource page."""
+        self.live_frame.pack_forget()
+        self.history_frame.pack(fill="both", expand=True)
+
+        self.live_button.config(bg=SECTION_COLOR, fg=TEXT_COLOR)
+        self.history_button.config(bg=ACCENT_COLOR, fg="white")
+
+    def on_close(self):
+        """Close the database and application window."""
+        self.database.close()
+        self.root.destroy()

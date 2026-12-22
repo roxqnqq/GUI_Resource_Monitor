@@ -65,7 +65,7 @@ class Resources:
         data["write_bytes"] = io.write_bytes
 
         return data
-    
+
     def network_data(self):
         """Return the number of bytes sent and received."""
         network = psutil.net_io_counters()
